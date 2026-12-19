@@ -19,7 +19,7 @@ const noDevicesHint = `  - is CONFIG_ZMK_HID_INDICATORS=y in the central/dongle 
   - is the keyboard connected to this host, and the udev rule installed? (zmk-vim-mode install --udev)`
 
 func newBackend(log *slog.Logger, f deviceFilter) leds.Backend {
-	return ledslinux.New(log, ledslinux.Filter{VID: f.vid, PID: f.pid, RequireCodeLEDs: !f.anyKeyboard, NameSubstring: f.name})
+	return ledslinux.New(log, ledslinux.Filter{VID: f.vid, PID: f.pid, Also: f.also, RequireCodeLEDs: !f.anyKeyboard, NameSubstring: f.name})
 }
 
 func newFocusWatcher(log *slog.Logger) focus.Watcher {

@@ -20,6 +20,7 @@ import (
 	"github.com/rafaelromao/zmk-vim-mode/internal/doctor"
 	"github.com/rafaelromao/zmk-vim-mode/internal/indicator"
 	"github.com/rafaelromao/zmk-vim-mode/internal/install"
+	"github.com/rafaelromao/zmk-vim-mode/internal/leds"
 	"github.com/rafaelromao/zmk-vim-mode/internal/proto"
 	"github.com/rafaelromao/zmk-vim-mode/internal/server"
 	"github.com/rafaelromao/zmk-vim-mode/internal/state"
@@ -68,8 +69,36 @@ const (
 
 type deviceFilter struct {
 	vid, pid    uint16
+	also        leds.ID // a second device, driven along with vid:pid
 	name        string
 	anyKeyboard bool
+}
+
+// newDeviceFilter turns the device flags into a filter. LED capability alone
+// is not a usable discriminator -- ordinary keyboards declare the same five
+// indicators, so a capability-only filter writes to unrelated devices -- so the
+// default names its devices: ZMK boards, and the Universal Dongle, behind which
+// a ZMK keyboard is seen under the dongle's own id. --vid or --pid drives
+// exactly what was asked, --any-vendor everything.
+func newDeviceFilter(vid, pid, name string, anyKeyboard, anyVendor bool) (deviceFilter, error) {
+	f := deviceFilter{name: name, anyKeyboard: anyKeyboard, vid: zmkVendorID, pid: zmkProductID}
+	if anyVendor {
+		f.vid, f.pid = 0, 0
+	} else if vid == "" && pid == "" {
+		f.also = leds.UniversalDongle
+	}
+	var err error
+	if vid != "" {
+		if f.vid, err = parseHex16(vid); err != nil {
+			return f, fmt.Errorf("--vid: %w", err)
+		}
+	}
+	if pid != "" {
+		if f.pid, err = parseHex16(pid); err != nil {
+			return f, fmt.Errorf("--pid: %w", err)
+		}
+	}
+	return f, nil
 }
 
 type stringList []string
@@ -136,12 +165,12 @@ func runDaemon(args []string) error {
 	fs.Var(&terminals, "terminal-app", "extra terminal app class (repeatable)")
 	fs.Var(&guis, "gui-nvim-app", "extra Neovim GUI app class (repeatable)")
 	noTitle := fs.Bool("no-title-heuristic", false, "disable 'window title starts with nvim/vim or ends with \" - NVIM\" → legacy' fallback")
-	vid := fs.String("vid", "", "vendor id to drive, hex (default ZMK's 1d50)")
-	pid := fs.String("pid", "", "product id to drive, hex (default ZMK's 615e)")
+	vid := fs.String("vid", "", "vendor id to drive, hex (default ZMK's 1d50, and the Universal Dongle)")
+	pid := fs.String("pid", "", "product id to drive, hex (default ZMK's 615e, and the Universal Dongle)")
 	name := fs.String("device-name", "", "only drive keyboards whose name contains this")
 	anyKb := fs.Bool("any-keyboard", false, "do not require Compose+Kana+Scroll LED capability")
 	anyVendor := fs.Bool("any-vendor", false,
-		"drive any vendor's keyboards, not just ZMK's 1d50:615e — most keyboards declare the same "+
+		"drive any vendor's keyboards, not just ZMK's 1d50:615e and the Universal Dongle — most keyboards declare the same "+
 			"five LED indicators, so this will write to unrelated keyboards too")
 	offDelay := fs.Duration("startup-off-delay", 1500*time.Millisecond, "delay before the first OFF write after start")
 	atspiOn := fs.Bool("atspi", false,
@@ -167,22 +196,9 @@ func runDaemon(args []string) error {
 	if *noTitle {
 		rules.TitleLegacy = nil
 	}
-	// Default to ZMK's identifiers. LED capability alone is not a usable
-	// discriminator: ordinary keyboards declare the same five indicators, so a
-	// capability-only filter writes to unrelated devices.
-	f := deviceFilter{name: *name, anyKeyboard: *anyKb, vid: zmkVendorID, pid: zmkProductID}
-	if *anyVendor {
-		f.vid, f.pid = 0, 0
-	}
-	if *vid != "" {
-		if f.vid, err = parseHex16(*vid); err != nil {
-			return fmt.Errorf("--vid: %w", err)
-		}
-	}
-	if *pid != "" {
-		if f.pid, err = parseHex16(*pid); err != nil {
-			return fmt.Errorf("--pid: %w", err)
-		}
+	f, err := newDeviceFilter(*vid, *pid, *name, *anyKb, *anyVendor)
+	if err != nil {
+		return err
 	}
 
 	d, err := daemon.New(daemon.Options{

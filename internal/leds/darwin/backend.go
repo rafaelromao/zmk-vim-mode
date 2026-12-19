@@ -55,10 +55,8 @@ static void zvm_dict_set_int(CFMutableDictionaryRef d, CFStringRef key, int v) {
 	CFRelease(n);
 }
 
-// zvm_run creates the HID manager on the calling thread's run loop and runs it
-// until zvm_stop. vid/pid 0 match any keyboard.
-static void zvm_run(uintptr_t handle, int vid, int pid) {
-	IOHIDManagerRef mgr = IOHIDManagerCreate(kCFAllocatorDefault, kIOHIDOptionsTypeNone);
+// zvm_match builds a device match dictionary. vid/pid 0 match any keyboard.
+static CFMutableDictionaryRef zvm_match(int vid, int pid) {
 	CFMutableDictionaryRef match = CFDictionaryCreateMutable(kCFAllocatorDefault, 0,
 		&kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
 	if (vid) zvm_dict_set_int(match, CFSTR(kIOHIDVendorIDKey), vid);
@@ -67,7 +65,25 @@ static void zvm_run(uintptr_t handle, int vid, int pid) {
 		zvm_dict_set_int(match, CFSTR(kIOHIDDeviceUsagePageKey), 0x01);
 		zvm_dict_set_int(match, CFSTR(kIOHIDDeviceUsageKey), 0x06);
 	}
-	IOHIDManagerSetDeviceMatching(mgr, match);
+	return match;
+}
+
+// zvm_run creates the HID manager on the calling thread's run loop and runs it
+// until zvm_stop. It matches vid:pid (0 matches any keyboard) and, when either
+// is set, the second device also_vid:also_pid.
+static void zvm_run(uintptr_t handle, int vid, int pid, int also_vid, int also_pid) {
+	IOHIDManagerRef mgr = IOHIDManagerCreate(kCFAllocatorDefault, kIOHIDOptionsTypeNone);
+	CFMutableDictionaryRef match = zvm_match(vid, pid);
+	if (also_vid || also_pid) {
+		CFMutableDictionaryRef also = zvm_match(also_vid, also_pid);
+		const void *both[2] = {match, also};
+		CFArrayRef any = CFArrayCreate(kCFAllocatorDefault, both, 2, &kCFTypeArrayCallBacks);
+		IOHIDManagerSetDeviceMatchingMultiple(mgr, any);
+		CFRelease(any);
+		CFRelease(also);
+	} else {
+		IOHIDManagerSetDeviceMatching(mgr, match);
+	}
 	CFRelease(match);
 	IOHIDManagerRegisterDeviceMatchingCallback(mgr, zvm_matched_cb, (void *)handle);
 	IOHIDManagerRegisterDeviceRemovalCallback(mgr, zvm_removed_cb, (void *)handle);
@@ -232,9 +248,11 @@ static IOHIDDeviceRef zvm_array_at(CFArrayRef a, CFIndex i) { return (IOHIDDevic
 static void zvm_array_free(CFArrayRef a) { if (a) CFRelease(a); }
 
 static int zvm_open(IOHIDDeviceRef dev) { return (int)IOHIDDeviceOpen(dev, kIOHIDOptionsTypeNone); }
+// zvm_is_keyboard tells whether the interface has the Generic Desktop Keyboard usage.
+static int zvm_is_keyboard(IOHIDDeviceRef dev) { return IOHIDDeviceConformsTo(dev, 0x01, 0x06) ? 1 : 0; }
 static void zvm_close(IOHIDDeviceRef dev) { IOHIDDeviceClose(dev, kIOHIDOptionsTypeNone); }
-static int zvm_set_report(IOHIDDeviceRef dev, int report, uint8_t bits) {
-	return (int)IOHIDDeviceSetReport(dev, kIOHIDReportTypeOutput, report, &bits, 1);
+static int zvm_set_report(IOHIDDeviceRef dev, int report, const uint8_t *data, int len) {
+	return (int)IOHIDDeviceSetReport(dev, kIOHIDReportTypeOutput, report, data, len);
 }
 */
 import "C"
@@ -247,6 +265,7 @@ import (
 	"runtime/cgo"
 	"strings"
 	"sync"
+	"unsafe"
 
 	"github.com/rafaelromao/zmk-vim-mode/internal/leds"
 )
@@ -270,7 +289,9 @@ const (
 
 // Filter selects which HID devices to drive.
 type Filter struct {
-	VID, PID        uint16
+	VID, PID uint16
+	// Also is one more device driven along with VID:PID; zero for none.
+	Also            leds.ID
 	RequireCodeLEDs bool
 	NameSubstring   string
 }
@@ -314,7 +335,7 @@ func (b *Backend) Start(ctx context.Context, events chan<- leds.Event) error {
 	b.handle = cgo.NewHandle(b)
 	go func() {
 		runtime.LockOSThread()
-		C.zvm_run(C.uintptr_t(b.handle), C.int(b.f.VID), C.int(b.f.PID))
+		C.zvm_run(C.uintptr_t(b.handle), C.int(b.f.VID), C.int(b.f.PID), C.int(b.f.Also.VID), C.int(b.f.Also.PID))
 	}()
 	return nil
 }
@@ -381,7 +402,8 @@ func (b *Backend) Write(id leds.DeviceID, code uint8) error {
 	if vals[1] != 0 {
 		bits |= bitCapsLock
 	}
-	report := int(C.zvm_set_report(d.ref, C.int(d.reportID), C.uint8_t(bits)))
+	data := leds.OutputReport(d.info.Transport, uint8(d.reportID), bits)
+	report := int(C.zvm_set_report(d.ref, C.int(d.reportID), (*C.uint8_t)(unsafe.Pointer(&data[0])), C.int(len(data))))
 	if report == 0 {
 		b.log.Debug("SetValueMultiple failed; SetReport worked", "dev", id, "err", ioReturn(multi))
 		return nil
@@ -551,6 +573,10 @@ func zvmDeviceMatched(handle C.uintptr_t, dev C.IOHIDDeviceRef) {
 		b.log.Debug("skipping keyboard", "product", info.Product, "reason", "name filter")
 		return
 	}
+	if !leds.Drivable(info.VID, info.PID, C.zvm_is_keyboard(dev) != 0) {
+		b.log.Debug("skipping keyboard", "product", info.Product, "reason", "not the dongle's keyboard interface")
+		return
+	}
 	report := int(C.zvm_led_element(dev, usageCompose))
 	noCodeLEDs := report < 0 || int(C.zvm_led_element(dev, usageKana)) < 0
 	if noCodeLEDs {
@@ -563,7 +589,7 @@ func zvmDeviceMatched(handle C.uintptr_t, dev C.IOHIDDeviceRef) {
 			b.log.Debug("skipping keyboard", "product", info.Product, "reason", "no Compose/Kana LED elements")
 			return
 		}
-		report = 1
+		report = int(leds.FallbackReportID(info.VID, info.PID))
 		info.Note = "Compose/Kana LED elements not visible (firmware without CONFIG_ZMK_HID_INDICATORS, or Input Monitoring not granted yet)"
 		b.log.Info("keyboard has no visible Compose/Kana LED elements; driving it anyway",
 			"product", info.Product, "transport", info.Transport,

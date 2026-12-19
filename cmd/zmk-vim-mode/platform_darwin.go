@@ -21,7 +21,7 @@ const noDevicesHint = `  - is the keyboard connected to this Mac? (switch its BL
   - Input Monitoring is needed to *write*, not to find: a device seen but not writable says so.`
 
 func newBackend(log *slog.Logger, f deviceFilter) leds.Backend {
-	return ledsdarwin.New(log, ledsdarwin.Filter{VID: f.vid, PID: f.pid, RequireCodeLEDs: !f.anyKeyboard, NameSubstring: f.name})
+	return ledsdarwin.New(log, ledsdarwin.Filter{VID: f.vid, PID: f.pid, Also: f.also, RequireCodeLEDs: !f.anyKeyboard, NameSubstring: f.name})
 }
 
 func newFocusWatcher(log *slog.Logger) focus.Watcher {

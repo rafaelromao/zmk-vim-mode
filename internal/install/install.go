@@ -46,8 +46,8 @@ type Options struct {
 	Version     string
 }
 
-// UdevRule is the rule granting the seat user read/write on the ZMK keyboard's
-// hidraw and evdev nodes. It must sort before systemd's 73-seat-late.rules.
+// UdevRule is the rule granting the seat user read/write on the hidraw and
+// evdev nodes of a ZMK keyboard or of the Universal Dongle. It must sort before systemd's 73-seat-late.rules.
 const UdevRule = `# zmk-vim-mode: let the active seat user write LED output reports to the ZMK keyboard.
 # Install as /etc/udev/rules.d/60-zmk-vim-mode.rules, then:
 #   sudo udevadm control --reload-rules && sudo udevadm trigger
@@ -58,6 +58,10 @@ SUBSYSTEM=="hidraw", KERNELS=="0003:1D50:615E.*", TAG+="uaccess"
 SUBSYSTEM=="hidraw", KERNELS=="0005:1D50:615E.*", TAG+="uaccess"
 SUBSYSTEM=="hidraw", ATTRS{idVendor}=="1d50", ATTRS{idProduct}=="615e", TAG+="uaccess"
 SUBSYSTEM=="input", KERNEL=="event*", ATTRS{id/vendor}=="1d50", ATTRS{id/product}=="615e", TAG+="uaccess"
+# The Universal Dongle: a ZMK keyboard paired with it is seen as cafe:baf2.
+# hidraw: its keyboard interface only, not the one with its settings.
+SUBSYSTEM=="hidraw", DEVPATH=="*/0003:CAFE:BAF2.*", ATTRS{bInterfaceNumber}=="00", TAG+="uaccess"
+SUBSYSTEM=="input", KERNEL=="event*", ATTRS{id/vendor}=="cafe", ATTRS{id/product}=="baf2", TAG+="uaccess"
 `
 
 // NvimSpec is the lazy.nvim plugin spec.
