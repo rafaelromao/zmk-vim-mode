@@ -31,7 +31,7 @@ SUBSYSTEM=="input", KERNEL=="event*", ATTRS{id/vendor}=="1d50", ATTRS{id/product
 
 # The Universal Dongle (USB cafe:baf2, which it shares with HID Remapper): a ZMK
 # keyboard paired with the dongle is seen by this computer only as this device,
-# and the dongle passes the LED report on to the keyboard.
-SUBSYSTEM=="hidraw", KERNELS=="0003:CAFE:BAF2.*", TAG+="uaccess"
-SUBSYSTEM=="hidraw", ATTRS{idVendor}=="cafe", ATTRS{idProduct}=="baf2", TAG+="uaccess"
+# and the dongle passes the LED report on to the keyboard. hidraw is granted on
+# its keyboard interface only, not on the one with the dongle's settings.
+SUBSYSTEM=="hidraw", DEVPATH=="*/0003:CAFE:BAF2.*", ATTRS{bInterfaceNumber}=="00", TAG+="uaccess"
 SUBSYSTEM=="input", KERNEL=="event*", ATTRS{id/vendor}=="cafe", ATTRS{id/product}=="baf2", TAG+="uaccess"

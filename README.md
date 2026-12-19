@@ -450,7 +450,7 @@ the LED report on to the keyboard over Bluetooth.
 - On Linux, run `make install` again (or the one-line installer) so that the
   udev rule covers the dongle.
 - HID Remapper shares the id `cafe:baf2`, so a board running plain HID Remapper
-  is driven too if it declares all five LEDs.
+  is driven too.
 - `--vid` or `--pid` drives exactly the device asked for, without the dongle.
 
 ## Host setup

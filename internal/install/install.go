@@ -59,8 +59,8 @@ SUBSYSTEM=="hidraw", KERNELS=="0005:1D50:615E.*", TAG+="uaccess"
 SUBSYSTEM=="hidraw", ATTRS{idVendor}=="1d50", ATTRS{idProduct}=="615e", TAG+="uaccess"
 SUBSYSTEM=="input", KERNEL=="event*", ATTRS{id/vendor}=="1d50", ATTRS{id/product}=="615e", TAG+="uaccess"
 # The Universal Dongle: a ZMK keyboard paired with it is seen as cafe:baf2.
-SUBSYSTEM=="hidraw", KERNELS=="0003:CAFE:BAF2.*", TAG+="uaccess"
-SUBSYSTEM=="hidraw", ATTRS{idVendor}=="cafe", ATTRS{idProduct}=="baf2", TAG+="uaccess"
+# hidraw: its keyboard interface only, not the one with its settings.
+SUBSYSTEM=="hidraw", DEVPATH=="*/0003:CAFE:BAF2.*", ATTRS{bInterfaceNumber}=="00", TAG+="uaccess"
 SUBSYSTEM=="input", KERNEL=="event*", ATTRS{id/vendor}=="cafe", ATTRS{id/product}=="baf2", TAG+="uaccess"
 `
 

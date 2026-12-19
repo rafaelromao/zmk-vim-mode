@@ -111,3 +111,23 @@ func TestOutputReport(t *testing.T) {
 		}
 	}
 }
+
+// The dongle has a second interface, for its settings, under the same ids. No
+// LED report may be written to it.
+func TestOnlyTheDonglesKeyboardInterfaceIsDrivable(t *testing.T) {
+	for _, c := range []struct {
+		name     string
+		id       ID
+		keyboard bool
+		want     bool
+	}{
+		{"dongle keyboard", UniversalDongle, true, true},
+		{"dongle settings interface", UniversalDongle, false, false},
+		{"zmk keyboard", ZMKKeyboard, true, true},
+		{"zmk, usage not reported", ZMKKeyboard, false, true},
+	} {
+		if got := Drivable(c.id.VID, c.id.PID, c.keyboard); got != c.want {
+			t.Errorf("%s: got %v, want %v", c.name, got, c.want)
+		}
+	}
+}

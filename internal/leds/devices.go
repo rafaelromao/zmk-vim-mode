@@ -18,6 +18,14 @@ var (
 	UniversalDongle = ID{0xcafe, 0xbaf2}
 )
 
+// Drivable reports whether a device picked by its ids is one to write LED
+// reports to. The Universal Dongle has a second, vendor-defined interface for
+// its settings under the same ids, so only its keyboard interface is. keyboard
+// is whether the interface has the Generic Desktop Keyboard usage.
+func Drivable(vid, pid uint16, keyboard bool) bool {
+	return keyboard || !UniversalDongle.Is(vid, pid)
+}
+
 // The report id of the LED output report: ZMK's, and the dongle's.
 const (
 	zmkLEDReportID    = 0x01

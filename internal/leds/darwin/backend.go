@@ -248,6 +248,8 @@ static IOHIDDeviceRef zvm_array_at(CFArrayRef a, CFIndex i) { return (IOHIDDevic
 static void zvm_array_free(CFArrayRef a) { if (a) CFRelease(a); }
 
 static int zvm_open(IOHIDDeviceRef dev) { return (int)IOHIDDeviceOpen(dev, kIOHIDOptionsTypeNone); }
+// zvm_is_keyboard tells whether the interface has the Generic Desktop Keyboard usage.
+static int zvm_is_keyboard(IOHIDDeviceRef dev) { return IOHIDDeviceConformsTo(dev, 0x01, 0x06) ? 1 : 0; }
 static void zvm_close(IOHIDDeviceRef dev) { IOHIDDeviceClose(dev, kIOHIDOptionsTypeNone); }
 static int zvm_set_report(IOHIDDeviceRef dev, int report, const uint8_t *data, int len) {
 	return (int)IOHIDDeviceSetReport(dev, kIOHIDReportTypeOutput, report, data, len);
@@ -569,6 +571,10 @@ func zvmDeviceMatched(handle C.uintptr_t, dev C.IOHIDDeviceRef) {
 	}
 	if b.f.NameSubstring != "" && !strings.Contains(strings.ToLower(info.Product), strings.ToLower(b.f.NameSubstring)) {
 		b.log.Debug("skipping keyboard", "product", info.Product, "reason", "name filter")
+		return
+	}
+	if !leds.Drivable(info.VID, info.PID, C.zvm_is_keyboard(dev) != 0) {
+		b.log.Debug("skipping keyboard", "product", info.Product, "reason", "not the dongle's keyboard interface")
 		return
 	}
 	report := int(C.zvm_led_element(dev, usageCompose))

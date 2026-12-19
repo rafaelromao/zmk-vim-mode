@@ -16,8 +16,7 @@ func TestUdevRuleGrantsZMKAndTheUniversalDongle(t *testing.T) {
 	}
 	for _, want := range []string{
 		`SUBSYSTEM=="hidraw", KERNELS=="0003:1D50:615E.*", TAG+="uaccess"`,
-		`SUBSYSTEM=="hidraw", KERNELS=="0003:CAFE:BAF2.*", TAG+="uaccess"`,
-		`SUBSYSTEM=="hidraw", ATTRS{idVendor}=="cafe", ATTRS{idProduct}=="baf2", TAG+="uaccess"`,
+		`SUBSYSTEM=="hidraw", DEVPATH=="*/0003:CAFE:BAF2.*", ATTRS{bInterfaceNumber}=="00", TAG+="uaccess"`,
 		`SUBSYSTEM=="input", KERNEL=="event*", ATTRS{id/vendor}=="cafe", ATTRS{id/product}=="baf2", TAG+="uaccess"`,
 	} {
 		if !strings.Contains(UdevRule, want) {
@@ -25,6 +24,16 @@ func TestUdevRuleGrantsZMKAndTheUniversalDongle(t *testing.T) {
 		}
 		if !strings.Contains(string(contrib), want) {
 			t.Errorf("contrib rule lacks %s", want)
+		}
+	}
+	// The dongle's settings are on its second interface, which the daemon never
+	// writes: no rule may open its hidraw nodes without naming the interface.
+	for _, rules := range []string{UdevRule, string(contrib)} {
+		for _, line := range strings.Split(rules, "\n") {
+			dongle := strings.Contains(strings.ToLower(line), "cafe") && strings.HasPrefix(line, `SUBSYSTEM=="hidraw"`)
+			if dongle && !strings.Contains(line, `ATTRS{bInterfaceNumber}=="00"`) {
+				t.Errorf("grants every hidraw interface of the dongle: %s", line)
+			}
 		}
 	}
 }
