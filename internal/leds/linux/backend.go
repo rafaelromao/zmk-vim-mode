@@ -26,6 +26,8 @@ import (
 // Filter restricts which keyboards are driven. Zero values mean "any".
 type Filter struct {
 	VID, PID uint16
+	// Also is one more device driven along with VID:PID; zero for none.
+	Also leds.ID
 	// RequireCodeLEDs keeps only devices declaring Compose+Kana+Scroll Lock
 	// LEDs (ZMK with CONFIG_ZMK_HID_INDICATORS does; Apple/most boards do not).
 	RequireCodeLEDs bool
@@ -36,14 +38,21 @@ type Filter struct {
 // DefaultFilter drives every keyboard exposing the three carrier LEDs.
 func DefaultFilter() Filter { return Filter{RequireCodeLEDs: true} }
 
-// ReportID is the HID report ID of the LED output report (ZMK: 1).
-const ReportID = 0x01
-
 type dev struct {
-	info   leds.Device
-	ev     *evdevDev
-	hidraw *os.File // nil when not available/writable
-	hidDir string
+	info     leds.Device
+	ev       *evdevDev
+	hidraw   *os.File // nil when not available/writable
+	reportID uint8    // the LED output report's id, for hidraw writes
+	hidDir   string
+}
+
+// reportIDOf reads the LED report id from the HID device's descriptor in sysfs.
+func reportIDOf(hidDir string) (uint8, bool) {
+	descriptor, err := os.ReadFile(filepath.Join(hidDir, "report_descriptor"))
+	if err != nil {
+		return 0, false
+	}
+	return leds.LEDReportID(descriptor)
 }
 
 // Backend is the Linux hidraw+evdev backend.
@@ -122,7 +131,7 @@ func (b *Backend) Write(id leds.DeviceID, code uint8) error {
 	}
 	bits := codeToHIDBits(code) | kernelLEDsToHIDBits(kernel)
 	if d.hidraw != nil {
-		_, err := d.hidraw.Write([]byte{ReportID, bits})
+		_, err := d.hidraw.Write([]byte{d.reportID, bits})
 		if err == nil {
 			return nil
 		}
@@ -162,10 +171,12 @@ func (b *Backend) rescan() {
 		if known {
 			// Retry hidraw open if it was not writable before (udev ACL may have landed).
 			if existing.hidraw == nil {
-				if raw, ok := hidToRaw[hidDir]; ok {
+				report, known := reportIDOf(hidDir)
+				if raw, ok := hidToRaw[hidDir]; ok && known {
 					if f, err := openHidraw(raw); err == nil {
 						b.mu.Lock()
 						existing.hidraw = f
+						existing.reportID = report
 						existing.info.Writable = true
 						existing.info.Note = ""
 						b.mu.Unlock()
@@ -192,16 +203,19 @@ func (b *Backend) rescan() {
 		d := &dev{ev: ev, hidDir: hidDir, info: leds.Device{
 			ID: id, VID: ev.id.Vendor, PID: ev.id.Product, Product: ev.name, Transport: ev.transport(),
 		}}
-		if raw, ok := hidToRaw[hidDir]; ok {
-			if f, err := openHidraw(raw); err == nil {
-				d.hidraw = f
-				d.info.Writable = true
-			} else {
-				d.info.Note = fmt.Sprintf("%s not writable (%v); udev rule missing?", raw, err)
-				d.info.Writable = ev.rdwr
-			}
-		} else {
+		report, standard := reportIDOf(hidDir)
+		if raw, ok := hidToRaw[hidDir]; !ok {
 			d.info.Note = "no hidraw node paired; using evdev writes"
+			d.info.Writable = ev.rdwr
+		} else if !standard {
+			d.info.Note = "no standard LED output report; using evdev writes"
+			d.info.Writable = ev.rdwr
+		} else if f, err := openHidraw(raw); err == nil {
+			d.hidraw = f
+			d.reportID = report
+			d.info.Writable = true
+		} else {
+			d.info.Note = fmt.Sprintf("%s not writable (%v); udev rule missing?", raw, err)
 			d.info.Writable = ev.rdwr
 		}
 		b.mu.Lock()
@@ -236,11 +250,13 @@ func (b *Backend) rescan() {
 // reason is logged, because "my keyboard is not picked up" and "it is writing
 // to a keyboard it should not" are both easy to hit and hard to guess at.
 func (b *Backend) matches(ev *evdevDev) (string, bool) {
-	if b.filter.VID != 0 && ev.id.Vendor != b.filter.VID {
-		return fmt.Sprintf("vendor %04x is not %04x (use --vid or --any-vendor)", ev.id.Vendor, b.filter.VID), false
-	}
-	if b.filter.PID != 0 && ev.id.Product != b.filter.PID {
-		return fmt.Sprintf("product %04x is not %04x (use --pid or --any-vendor)", ev.id.Product, b.filter.PID), false
+	if !b.filter.Also.Is(ev.id.Vendor, ev.id.Product) {
+		if b.filter.VID != 0 && ev.id.Vendor != b.filter.VID {
+			return fmt.Sprintf("vendor %04x is not %04x (use --vid or --any-vendor)", ev.id.Vendor, b.filter.VID), false
+		}
+		if b.filter.PID != 0 && ev.id.Product != b.filter.PID {
+			return fmt.Sprintf("product %04x is not %04x (use --pid or --any-vendor)", ev.id.Product, b.filter.PID), false
+		}
 	}
 	if b.filter.RequireCodeLEDs && !ev.hasCodeLEDs() {
 		return "no Compose+Kana+Scroll LED indicators (CONFIG_ZMK_HID_INDICATORS off?)", false

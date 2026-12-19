@@ -435,6 +435,24 @@ Two details keep the chords honest:
 
 [docs/keyboards-repo.md](docs/keyboards-repo.md) shows a keymap that does both.
 
+## Universal Dongle
+
+A keyboard paired with a
+[Universal Dongle](https://github.com/rafaelromao/universal-dongle) is seen by
+the computer as the dongle (USB `cafe:baf2`), not as the keyboard. The daemon
+drives `cafe:baf2` by default, next to ZMK's `1d50:615e`, and the dongle passes
+the LED report on to the keyboard over Bluetooth.
+
+- The dongle needs firmware that forwards the keyboard LEDs. Older dongle
+  firmware accepts the report and drops it: `doctor` is happy, writes succeed
+  and the layers never move.
+- The keyboard needs the same module and keymap as for a direct connection.
+- On Linux, run `make install` again (or the one-line installer) so that the
+  udev rule covers the dongle.
+- HID Remapper shares the id `cafe:baf2`, so a board running plain HID Remapper
+  is driven too if it declares all five LEDs.
+- `--vid` or `--pid` drives exactly the device asked for, without the dongle.
+
 ## Host setup
 
 ### Install
