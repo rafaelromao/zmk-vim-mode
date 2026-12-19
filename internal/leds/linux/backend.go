@@ -121,6 +121,12 @@ func (b *Backend) Devices() []leds.Device {
 func (b *Backend) Write(id leds.DeviceID, code uint8) error {
 	b.mu.Lock()
 	d, ok := b.devs[id]
+	var hidraw *os.File
+	var reportID uint8
+	if ok {
+		// A rescan can set both once the node becomes writable.
+		hidraw, reportID = d.hidraw, d.reportID
+	}
 	b.mu.Unlock()
 	if !ok {
 		return fmt.Errorf("device %s not present", id)
@@ -130,8 +136,8 @@ func (b *Backend) Write(id leds.DeviceID, code uint8) error {
 		kernel = 0
 	}
 	bits := codeToHIDBits(code) | kernelLEDsToHIDBits(kernel)
-	if d.hidraw != nil {
-		_, err := d.hidraw.Write([]byte{d.reportID, bits})
+	if hidraw != nil {
+		_, err := hidraw.Write([]byte{reportID, bits})
 		if err == nil {
 			return nil
 		}
